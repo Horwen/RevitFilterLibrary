@@ -15,4 +15,5 @@ if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
 Copy-Item -LiteralPath (Join-Path $root 'install.ps1') -Destination $output -Force
 Copy-Item -LiteralPath (Join-Path $root 'install.cmd') -Destination $output -Force
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $output -Force
+Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $output -Force
 Write-Output "Built: $output\RevitFilterLibrary.dll"
