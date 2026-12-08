@@ -145,6 +145,16 @@ namespace RevitFilterLibrary
                     groupName, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
+        internal static string ProjectFileName(string groupName)
+        {
+            string candidate = groupName + ".rvt";
+            if (groupName.Length <= 100 && !groupName.EndsWith(".", StringComparison.Ordinal) && ValidEntryName(candidate))
+                return candidate;
+
+            // The display name is stored in metadata when Windows cannot use it as a file name.
+            return "FilterGroup_" + Guid.NewGuid().ToString("N") + ".rvt";
+        }
+
         static string ReadGroupName(string file, string fallback)
         {
             return File.Exists(file) ? (string)XElement.Load(file).Element("Name") ?? fallback : fallback;

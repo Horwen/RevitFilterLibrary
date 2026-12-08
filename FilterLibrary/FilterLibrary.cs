@@ -17,9 +17,17 @@ namespace RevitFilterLibrary
         {
             RibbonPanel panel = app.CreateRibbonPanel("过滤器库");
             panel.AddItem(new PushButtonData("FilterLibrary", "过滤器库", Assembly.GetExecutingAssembly().Location, typeof(ManageCommand).FullName)
-            { ToolTip = "保存规则过滤器与视图图形设置，并在其他项目中导入。" });
+            {
+                ToolTip = "保存规则过滤器与视图图形设置，并在其他项目中导入。",
+                Image = PluginIcon.Library.SmallImage,
+                LargeImage = PluginIcon.Library.LargeImage
+            });
             panel.AddItem(new PushButtonData("GenerateFilter", "从选择生成过滤器", Assembly.GetExecutingAssembly().Location, typeof(GenerateFilterCommand).FullName)
-            { ToolTip = "查找所选构件的共同参数，预览匹配范围并创建原生视图过滤器。" });
+            {
+                ToolTip = "查找所选构件的共同参数，预览匹配范围并创建原生视图过滤器。",
+                Image = PluginIcon.Generate.SmallImage,
+                LargeImage = PluginIcon.Generate.LargeImage
+            });
             return Result.Succeeded;
         }
         public Result OnShutdown(UIControlledApplication app) { return Result.Succeeded; }
@@ -126,10 +134,9 @@ namespace RevitFilterLibrary
         static void Save(Autodesk.Revit.ApplicationServices.Application app, Document source, List<ElementId> selected, string folder, string name)
         {
             if (selected.Count == 0) throw new InvalidOperationException("请至少勾选一个过滤器。");
-            if (string.IsNullOrWhiteSpace(name) || name.EndsWith(".") || !LibrarySharing.ValidEntryName(name + ".rvt"))
-                throw new InvalidOperationException("请输入有效的库名称，不要包含文件名禁用字符或末尾空格、句点。");
+            if (string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException("请输入过滤器组名称。");
             Directory.CreateDirectory(folder);
-            string file = name + ".rvt";
+            string file = LibrarySharing.ProjectFileName(name);
             List<string> matches = LibrarySharing.FindMatches(folder, file, name);
             ConflictAction action = matches.Count == 0 ? ConflictAction.KeepCopy :
                 ManagerForm.ChooseConflict(matches.Select(Path.GetFileName).ToList(), matches.Count == 1);
@@ -172,7 +179,8 @@ namespace RevitFilterLibrary
                 }
                 library.SaveAs(temporary, new SaveAsOptions { OverwriteExistingFile = false, MaximumBackups = 1 });
                 library.Close(false); library = null;
-                bool preserveDisplayName = replace && !string.Equals(Path.GetFileName(path), file, StringComparison.Ordinal);
+                bool preserveDisplayName = !string.Equals(file, name + ".rvt", StringComparison.Ordinal) ||
+                    (replace && !string.Equals(Path.GetFileName(path), file, StringComparison.Ordinal));
                 if (preserveDisplayName) new XElement("FilterLibrary", new XElement("Name", name)).Save(temporaryNote);
                 try { changes.Publish(temporary, preserveDisplayName ? temporaryNote : null, path, replace); }
                 catch { changes.Rollback(); throw; }
@@ -333,6 +341,7 @@ namespace RevitFilterLibrary
         public List<ElementId> SelectedIds { get { return list.CheckedItems.Cast<Item>().Select(x => x.Id).ToList(); } }
         public FilterPicker(Document doc, IList<ElementId> ids, LibraryMetadata metadata, bool edit)
         {
+            Icon = PluginIcon.Library.WindowIcon;
             Text = (edit ? "重命名和注释 · " : "选择要导入的过滤器 · ") + metadata.Name(null);
             Width = 560; Height = 520; StartPosition = Forms.FormStartPosition.CenterScreen;
             var entries = new Forms.ListBox { Dock = Forms.DockStyle.Fill };
@@ -417,7 +426,7 @@ namespace RevitFilterLibrary
         readonly Forms.CheckedListBox filters = new Forms.CheckedListBox { Dock = Forms.DockStyle.Fill, CheckOnClick = true };
         readonly Forms.ListBox packages = new Forms.ListBox { Dock = Forms.DockStyle.Fill };
         readonly Forms.TextBox folder = new Forms.TextBox { Anchor = Forms.AnchorStyles.Left | Forms.AnchorStyles.Right, ReadOnly = true };
-        readonly Forms.TextBox name = new Forms.TextBox { Dock = Forms.DockStyle.Fill };
+        readonly Forms.TextBox name = new Forms.TextBox { Dock = Forms.DockStyle.Fill, MaxLength = 255 };
         readonly Forms.CheckBox apply = new Forms.CheckBox { Text = "导入后应用到当前视图（含图形设置）", Checked = true, Dock = Forms.DockStyle.Fill };
         public bool SaveMode;
         public bool EditMode;
@@ -436,6 +445,7 @@ namespace RevitFilterLibrary
         public ManagerForm(Document doc)
         {
             Text = "Revit 2024 · 过滤器库"; Width = 840; Height = 580; MinimumSize = new System.Drawing.Size(680, 480);
+            Icon = PluginIcon.Library.WindowIcon;
             StartPosition = Forms.FormStartPosition.CenterScreen; Font = new System.Drawing.Font("Microsoft YaHei UI", 10);
             AutoScaleMode = Forms.AutoScaleMode.Font;
             var root = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, RowCount = 3, ColumnCount = 1, Padding = new Forms.Padding(14) };
@@ -551,6 +561,12 @@ namespace RevitFilterLibrary
             {
                 SaveMode = tabs.SelectedTab == saveTab;
                 if (SaveMode && SelectedIds.Count == 0) { Forms.MessageBox.Show("请勾选要保存的过滤器。"); return; }
+                if (SaveMode && PackageName.Length == 0)
+                {
+                    Forms.MessageBox.Show(this, "请输入过滤器组名称。", "保存到库");
+                    name.Focus();
+                    return;
+                }
                 if (!SaveMode && PackagePath == null) { Forms.MessageBox.Show("请选择一个库文件。"); return; }
                 DialogResult = Forms.DialogResult.OK;
             };

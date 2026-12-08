@@ -49,7 +49,8 @@ namespace RevitFilterLibrary
                 using (var form = new GenerateFilterForm(candidates, selection.Count, name, names, canApply, appendTargets,
                     (chosen, target, useOr) => FilterEditPlan.Build(doc, selection, categories, chosen, target, useOr)))
                 {
-                    if (form.ShowDialog() != Forms.DialogResult.OK) return Result.Cancelled;
+                    if (form.ShowDialog(new RevitDialogOwner(data.Application.MainWindowHandle)) != Forms.DialogResult.OK)
+                        return Result.Cancelled;
                     using (var transaction = new Transaction(doc, title))
                     {
                         transaction.Start();
@@ -70,6 +71,12 @@ namespace RevitFilterLibrary
                 return Result.Cancelled;
             }
         }
+    }
+
+    internal sealed class RevitDialogOwner : Forms.IWin32Window
+    {
+        internal RevitDialogOwner(IntPtr handle) { Handle = handle; }
+        public IntPtr Handle { get; private set; }
     }
 
     internal sealed partial class FilterCandidate
@@ -297,6 +304,7 @@ namespace RevitFilterLibrary
         private readonly Forms.CheckBox apply;
         private readonly Forms.ComboBox destination;
         private readonly IList<FilterElement> appendTargets;
+        private readonly Forms.ToolTip toolTips = new Forms.ToolTip();
 
         internal FilterEditPlan Plan { get; private set; }
         internal FilterElement Target { get { return destination.SelectedIndex < 1 ? null : appendTargets[destination.SelectedIndex - 1]; } }
@@ -309,39 +317,67 @@ namespace RevitFilterLibrary
         {
             this.appendTargets = appendTargets;
             Text = "从选择生成过滤器";
-            StartPosition = Forms.FormStartPosition.CenterScreen;
+            Icon = PluginIcon.Generate.WindowIcon;
+            StartPosition = Forms.FormStartPosition.CenterParent;
             ShowInTaskbar = false;
             AutoScaleMode = Forms.AutoScaleMode.Font;
             ClientSize = new Size(790, 620);
-            MinimumSize = new Size(650, 520);
+            MinimumSize = new Size(570, 440);
 
-            var layout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, Padding = new Forms.Padding(14), ColumnCount = 1 };
+            var window = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+            window.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+            window.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
+            var footerRow = new Forms.RowStyle(Forms.SizeType.Absolute, 86);
+            window.RowStyles.Add(footerRow);
+            Controls.Add(window);
+
+            var viewport = new Forms.Panel { AutoScroll = true, Dock = Forms.DockStyle.Fill, Margin = Forms.Padding.Empty };
+            window.Controls.Add(viewport, 0, 0);
+            var layout = new Forms.TableLayoutPanel
+            {
+                Dock = Forms.DockStyle.Top, AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink,
+                Padding = new Forms.Padding(14, 12, 14, 6), ColumnCount = 1, RowCount = 6
+            };
             layout.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
             layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-            layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
-            layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Absolute, 93));
+            var gridRow = new Forms.RowStyle(Forms.SizeType.Absolute, 210);
+            var detailRow = new Forms.RowStyle(Forms.SizeType.Absolute, 86);
+            layout.RowStyles.Add(gridRow);
+            layout.RowStyles.Add(detailRow);
             layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
             layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
             layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-            layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-            layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-            Controls.Add(layout);
+            viewport.Controls.Add(layout);
 
             string summary = "已选 " + selectedCount + " 个构件。逐条勾选要加入过滤器的条件。";
             if (candidates.Count == 1) summary += " 当前选择没有可用的参数规则或族类型组合。";
-            layout.Controls.Add(new Forms.Label { AutoSize = true, Text = summary, Margin = new Forms.Padding(3, 3, 3, 9) }, 0, 0);
+            var instructions = new Forms.Label { AutoSize = true, Text = summary, Margin = new Forms.Padding(3, 3, 3, 9) };
+            layout.Controls.Add(instructions, 0, 0);
 
             grid = new Forms.DataGridView
             {
                 Dock = Forms.DockStyle.Fill, MultiSelect = false, RowHeadersVisible = false,
                 AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
                 SelectionMode = Forms.DataGridViewSelectionMode.FullRowSelect, EditMode = Forms.DataGridViewEditMode.EditOnEnter,
-                BackgroundColor = SystemColors.Window, AutoSizeColumnsMode = Forms.DataGridViewAutoSizeColumnsMode.Fill
+                BackgroundColor = SystemColors.Window, AutoSizeColumnsMode = Forms.DataGridViewAutoSizeColumnsMode.Fill,
+                ColumnHeadersHeightSizeMode = Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize,
+                AutoSizeRowsMode = Forms.DataGridViewAutoSizeRowsMode.DisplayedCellsExceptHeaders,
+                ColumnHeadersDefaultCellStyle = new Forms.DataGridViewCellStyle { WrapMode = Forms.DataGridViewTriState.False }
             };
             grid.Columns.Add(new Forms.DataGridViewCheckBoxColumn { HeaderText = "加入", AutoSizeMode = Forms.DataGridViewAutoSizeColumnMode.AllCells });
-            grid.Columns.Add(new Forms.DataGridViewTextBoxColumn { HeaderText = "候选条件", FillWeight = 68, ReadOnly = true });
-            grid.Columns.Add(new Forms.DataGridViewTextBoxColumn { HeaderText = "项目匹配", FillWeight = 16, MinimumWidth = 90, ReadOnly = true });
-            grid.Columns.Add(new Forms.DataGridViewTextBoxColumn { HeaderText = "额外匹配", FillWeight = 16, MinimumWidth = 90, ReadOnly = true });
+            grid.Columns.Add(new Forms.DataGridViewTextBoxColumn
+            {
+                HeaderText = "候选条件", ReadOnly = true,
+                DefaultCellStyle = new Forms.DataGridViewCellStyle { WrapMode = Forms.DataGridViewTriState.True }
+            });
+            foreach (string heading in new[] { "项目匹配", "额外匹配" })
+            {
+                grid.Columns.Add(new Forms.DataGridViewTextBoxColumn
+                {
+                    HeaderText = heading, AutoSizeMode = Forms.DataGridViewAutoSizeColumnMode.DisplayedCells, ReadOnly = true,
+                    DefaultCellStyle = new Forms.DataGridViewCellStyle { Alignment = Forms.DataGridViewContentAlignment.MiddleRight }
+                });
+            }
             foreach (Forms.DataGridViewColumn column in grid.Columns) column.SortMode = Forms.DataGridViewColumnSortMode.NotSortable;
             foreach (var candidate in candidates)
             {
@@ -384,23 +420,42 @@ namespace RevitFilterLibrary
             naming.Controls.Add(operation, 1, 2);
             layout.Controls.Add(naming, 0, 3);
 
-            layout.Controls.Add(new Forms.Label
+            var appendNote = new Forms.Label
             {
                 AutoSize = true,
                 Text = "跨类别追加请用“或”。追加会更新使用该过滤器的所有视图。"
-            }, 0, 4);
+            };
+            layout.Controls.Add(appendNote, 0, 4);
 
             apply = new Forms.CheckBox
             {
                 AutoSize = true, Checked = canApply, Enabled = canApply,
-                Text = canApply ? "应用到当前视图（可在视图中设置显示效果）" : "当前视图或其样板限制了过滤器应用"
+                Text = canApply ? "应用到当前视图" : "当前视图或其样板限制了过滤器应用"
             };
             layout.Controls.Add(apply, 0, 5);
 
-            var previewText = new Forms.Label { AutoSize = true, Text = "可预览合并后的匹配数量。" };
-            layout.Controls.Add(previewText, 0, 6);
+            var footer = new Forms.TableLayoutPanel
+            {
+                AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink, Dock = Forms.DockStyle.Fill,
+                ColumnCount = 1, Padding = new Forms.Padding(14, 5, 14, 10), Margin = Forms.Padding.Empty
+            };
+            footer.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+            footer.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+            footer.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+            window.Controls.Add(footer, 0, 1);
+            var previewText = new Forms.TextBox
+            {
+                Dock = Forms.DockStyle.Top, Text = "可预览合并后的匹配数量。", Multiline = true, ReadOnly = true,
+                BorderStyle = Forms.BorderStyle.None, ScrollBars = Forms.ScrollBars.Vertical,
+                BackColor = SystemColors.Control, Height = Font.Height * 2 + 4, TabStop = false
+            };
+            footer.Controls.Add(previewText, 0, 0);
 
-            var buttons = new Forms.FlowLayoutPanel { AutoSize = true, Dock = Forms.DockStyle.Fill, FlowDirection = Forms.FlowDirection.RightToLeft };
+            var buttons = new Forms.FlowLayoutPanel
+            {
+                AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink,
+                Dock = Forms.DockStyle.Top, FlowDirection = Forms.FlowDirection.RightToLeft
+            };
             var cancel = new Forms.Button { Text = "取消", AutoSize = true, DialogResult = Forms.DialogResult.Cancel };
             var create = new Forms.Button { Text = "创建过滤器", AutoSize = true };
             var preview = new Forms.Button { Text = "预览合并结果", AutoSize = true };
@@ -427,9 +482,18 @@ namespace RevitFilterLibrary
             operation.SelectedIndexChanged += (sender, args) => previewText.Text = "合并方式已更改，可重新预览。";
             destination.SelectedIndexChanged += (sender, args) =>
             {
-                name.Enabled = Target == null;
+                name.ReadOnly = Target != null;
+                name.Text = Target == null ? name.Tag as string ?? defaultName : Target.Name;
+                toolTips.SetToolTip(destination, destination.Text);
                 create.Text = Target == null ? "创建过滤器" : "追加条件";
                 previewText.Text = "目标已更改，可重新预览。";
+            };
+            name.TextChanged += (sender, args) => { if (Target == null) name.Tag = name.Text; };
+            destination.DropDown += (sender, args) =>
+            {
+                int required = destination.Items.Cast<string>().Max(item => Forms.TextRenderer.MeasureText(item, destination.Font).Width);
+                destination.DropDownWidth = Math.Max(destination.Width, Math.Min(
+                    required + Forms.SystemInformation.VerticalScrollBarWidth * 2, Forms.Screen.FromControl(this).WorkingArea.Width - 24));
             };
             preview.Click += (sender, args) => refreshPreview();
             create.Click += (sender, args) =>
@@ -446,9 +510,43 @@ namespace RevitFilterLibrary
             buttons.Controls.Add(cancel);
             buttons.Controls.Add(create);
             buttons.Controls.Add(preview);
-            layout.Controls.Add(buttons, 0, 7);
+            footer.Controls.Add(buttons, 0, 1);
             AcceptButton = create;
             CancelButton = cancel;
+
+            EventHandler reflow = (sender, args) =>
+            {
+                int wrapWidth = Math.Max(120, viewport.ClientSize.Width - layout.Padding.Horizontal - Forms.SystemInformation.VerticalScrollBarWidth - 8);
+                instructions.MaximumSize = new Size(wrapWidth, 0);
+                appendNote.MaximumSize = new Size(wrapWidth, 0);
+                apply.MaximumSize = new Size(wrapWidth, 0);
+                grid.Columns[0].MinimumWidth = Forms.TextRenderer.MeasureText(grid.Columns[0].HeaderText, grid.Font).Width + 22;
+                detailRow.Height = Font.Height * 3 + 14;
+                previewText.Height = Font.Height * 2 + 4;
+                int buttonWidth = Math.Max(1, window.ClientSize.Width - footer.Padding.Horizontal - buttons.Margin.Horizontal);
+                footerRow.Height = footer.Padding.Vertical + previewText.Height + previewText.Margin.Vertical +
+                    buttons.GetPreferredSize(new Size(buttonWidth, 0)).Height + buttons.Margin.Vertical;
+                int otherRows = layout.GetPreferredSize(new Size(viewport.ClientSize.Width, 0)).Height - (int)gridRow.Height;
+                gridRow.Height = Math.Max(Font.Height * 5 + 24, viewport.ClientSize.Height - otherRows - 4);
+            };
+            window.SizeChanged += reflow;
+            viewport.SizeChanged += reflow;
+            FontChanged += reflow;
+            Load += reflow;
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            var workArea = Forms.Screen.FromControl(this).WorkingArea;
+            MinimumSize = new Size(Math.Min(MinimumSize.Width, workArea.Width), Math.Min(MinimumSize.Height, workArea.Height));
+            Size = new Size(Math.Min(Width, workArea.Width), Math.Min(Height, workArea.Height));
+            base.OnLoad(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) toolTips.Dispose();
+            base.Dispose(disposing);
         }
     }
 }
