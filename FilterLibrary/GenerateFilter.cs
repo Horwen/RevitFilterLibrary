@@ -5,6 +5,7 @@ using System.Linq;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Selection;
 using Forms = System.Windows.Forms;
 
 namespace RevitFilterLibrary
@@ -23,15 +24,17 @@ namespace RevitFilterLibrary
             }
 
             Document doc = uiDoc.Document;
-            var selection = uiDoc.Selection.GetElementIds().Select(doc.GetElement).ToList();
-            if (selection.Count == 0 || selection.Any(e => e == null || e is ElementType))
-            {
-                TaskDialog.Show(title, "请在项目视图中先选中要分析的构件实例。");
-                return Result.Cancelled;
-            }
-
             try
             {
+                var picked = uiDoc.Selection.PickObjects(ObjectType.Element, "选取要分析的构件，选好后点击“完成”。");
+                var selection = picked.Select(reference => reference.ElementId).Distinct().Select(doc.GetElement)
+                    .Where(element => element != null && !(element is ElementType)).ToList();
+                if (selection.Count == 0)
+                {
+                    TaskDialog.Show(title, "请至少选取一个构件实例。");
+                    return Result.Cancelled;
+                }
+
                 View view = doc.ActiveView;
                 bool canApply = view.AreGraphicsOverridesAllowed() &&
                     (view.ViewTemplateId == ElementId.InvalidElementId ||
@@ -63,6 +66,10 @@ namespace RevitFilterLibrary
                         (form.ApplyToView ? "\n过滤器已应用于当前视图，可在“可见性/图形替换 → 过滤器”设置显示效果。" : ""));
                 }
                 return Result.Succeeded;
+            }
+            catch (Autodesk.Revit.Exceptions.OperationCanceledException)
+            {
+                return Result.Cancelled;
             }
             catch (Exception ex)
             {

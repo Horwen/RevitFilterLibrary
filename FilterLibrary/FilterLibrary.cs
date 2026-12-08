@@ -24,10 +24,11 @@ namespace RevitFilterLibrary
             });
             panel.AddItem(new PushButtonData("GenerateFilter", "从选择生成过滤器", Assembly.GetExecutingAssembly().Location, typeof(GenerateFilterCommand).FullName)
             {
-                ToolTip = "查找所选构件的共同参数，预览匹配范围并创建原生视图过滤器。",
+                ToolTip = "启动后在模型中选取构件，完成选取即可预览条件并创建视图过滤器。",
                 Image = PluginIcon.Generate.SmallImage,
                 LargeImage = PluginIcon.Generate.LargeImage
             });
+            UpdateClient.Start();
             return Result.Succeeded;
         }
         public Result OnShutdown(UIControlledApplication app) { return Result.Succeeded; }
@@ -444,13 +445,14 @@ namespace RevitFilterLibrary
         public List<ElementId> SelectedIds { get { return filters.CheckedItems.Cast<Item>().Select(x => x.Id).ToList(); } }
         public ManagerForm(Document doc)
         {
-            Text = "Revit 2024 · 过滤器库"; Width = 840; Height = 580; MinimumSize = new System.Drawing.Size(680, 480);
+            Text = "Revit 2024 · 过滤器库"; Width = 840; Height = 640; MinimumSize = new System.Drawing.Size(680, 540);
             Icon = PluginIcon.Library.WindowIcon;
             StartPosition = Forms.FormStartPosition.CenterScreen; Font = new System.Drawing.Font("Microsoft YaHei UI", 10);
             AutoScaleMode = Forms.AutoScaleMode.Font;
-            var root = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, RowCount = 3, ColumnCount = 1, Padding = new Forms.Padding(14) };
+            var root = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, RowCount = 4, ColumnCount = 1, Padding = new Forms.Padding(14) };
             root.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
             root.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
+            root.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
             root.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
             var pathRow = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = new Forms.Padding(0, 0, 0, 8) };
             pathRow.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
@@ -491,12 +493,13 @@ namespace RevitFilterLibrary
             nameRow.Controls.Add(name, 1, 0);
             saveLayout.Controls.Add(nameRow, 0, 2);
             saveTab.Controls.Add(saveLayout);
-            var importLayout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, RowCount = 3, ColumnCount = 2, Padding = new Forms.Padding(10) };
+            var importLayout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, RowCount = 4, ColumnCount = 2, Padding = new Forms.Padding(10) };
             importLayout.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 54));
             importLayout.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 46));
             importLayout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
             importLayout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
             importLayout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
+            importLayout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
             var sharing = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true };
             var receive = ActionButton("导入分享包…");
             var sendSelected = ActionButton("导出所选…");
@@ -513,23 +516,33 @@ namespace RevitFilterLibrary
             importLayout.Controls.Add(new Forms.Label { Text = "组注释", AutoSize = true, Margin = new Forms.Padding(10, 3, 3, 3) }, 1, 1);
             packages.IntegralHeight = false;
             packages.HorizontalScrollbar = true;
-            var details = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, RowCount = 3, ColumnCount = 1, Margin = new Forms.Padding(7, 3, 3, 3) };
-            details.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
-            details.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-            details.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-            var groupNote = new Forms.TextBox { Dock = Forms.DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = Forms.ScrollBars.Vertical };
+            var groupNote = new Forms.TextBox
+            {
+                Dock = Forms.DockStyle.Fill,
+                Multiline = true,
+                WordWrap = true,
+                ReadOnly = true,
+                ScrollBars = Forms.ScrollBars.Vertical,
+                MinimumSize = new System.Drawing.Size(0, Font.Height * 3 + 8),
+                Margin = new Forms.Padding(10, 3, 3, 3)
+            };
             var edit = ActionButton("重命名和注释");
             var remove = ActionButton("删除所选组…");
-            var editActions = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true };
+            var editActions = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = false };
             editActions.Controls.Add(edit);
             editActions.Controls.Add(remove);
             apply.Text = "同时应用到当前视图";
             apply.AutoSize = true;
+            apply.Anchor = Forms.AnchorStyles.Left;
+            editActions.Controls.Add(apply);
             var run = ActionButton("选择过滤器并导入项目…");
             Action updateSelection = delegate
             {
                 var group = packages.SelectedItem as LibraryMetadata;
-                groupNote.Text = group == null ? "" : group.Note(null);
+                string note = group == null ? "" : group.Note(null);
+                groupNote.Text = note.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+                groupNote.Select(0, 0);
+                groupNote.ScrollToCaret();
                 edit.Enabled = remove.Enabled = apply.Enabled = sendSelected.Enabled = group != null;
                 sendAll.Enabled = packages.Items.Count > 0;
                 run.Enabled = tabs.SelectedTab == saveTab ? filters.CheckedItems.Count > 0 : group != null;
@@ -539,10 +552,9 @@ namespace RevitFilterLibrary
             edit.Click += delegate { EditMode = true; DialogResult = Forms.DialogResult.OK; };
             remove.Click += delegate { DeleteSelected(doc.PathName); };
             importLayout.Controls.Add(packages, 0, 2);
-            details.Controls.Add(groupNote, 0, 0);
-            details.Controls.Add(editActions, 0, 1);
-            details.Controls.Add(apply, 0, 2);
-            importLayout.Controls.Add(details, 1, 2);
+            importLayout.Controls.Add(groupNote, 1, 2);
+            importLayout.Controls.Add(editActions, 0, 3);
+            importLayout.SetColumnSpan(editActions, 2);
             importTab.Controls.Add(importLayout);
             tabs.TabPages.Add(importTab); tabs.TabPages.Add(saveTab); root.Controls.Add(tabs, 0, 1);
             run.Anchor = Forms.AnchorStyles.Right;
@@ -570,7 +582,42 @@ namespace RevitFilterLibrary
                 if (!SaveMode && PackagePath == null) { Forms.MessageBox.Show("请选择一个库文件。"); return; }
                 DialogResult = Forms.DialogResult.OK;
             };
-            root.Controls.Add(run, 0, 2); Controls.Add(root); RefreshPackages();
+            root.Controls.Add(run, 0, 2);
+            root.Controls.Add(CreateUpdateRow(), 0, 3);
+            Controls.Add(root); RefreshPackages();
+        }
+
+        private Forms.Control CreateUpdateRow()
+        {
+            var row = new Forms.TableLayoutPanel { AutoSize = true, AutoSizeMode = Forms.AutoSizeMode.GrowAndShrink,
+                Dock = Forms.DockStyle.Top, ColumnCount = 2 };
+            row.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+            row.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.AutoSize));
+            var status = new Forms.Label { Anchor = Forms.AnchorStyles.Left | Forms.AnchorStyles.Right, AutoEllipsis = true,
+                Height = Font.Height + 6 };
+            var check = ActionButton("检查更新");
+            string prefix = "当前版本 " + UpdateClient.Version;
+            Action refresh = delegate
+            {
+                string message = UpdateClient.Status();
+                status.Text = string.IsNullOrEmpty(message) ? prefix : prefix + " · " + message;
+            };
+            var timer = new Forms.Timer { Interval = 1000 };
+            timer.Tick += delegate { refresh(); };
+            VisibleChanged += delegate
+            {
+                if (Visible) { refresh(); timer.Start(); }
+                else timer.Stop();
+            };
+            Disposed += delegate { timer.Dispose(); };
+            check.Click += delegate
+            {
+                status.Text = prefix + (UpdateClient.Start() ? " · 已请求检查 GitHub 更新…" : " · 无法启动更新程序。");
+            };
+            refresh();
+            row.Controls.Add(status, 0, 0);
+            row.Controls.Add(check, 1, 0);
+            return row;
         }
         static Forms.Button ActionButton(string label)
         {
